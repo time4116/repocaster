@@ -3,8 +3,14 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from repocaster.config import Settings
-from repocaster.pull_request import collect_pull_request_context, parse_pull_request_number
+from repocaster.pull_request import (
+    _git_limited,
+    collect_pull_request_context,
+    parse_pull_request_number,
+)
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -15,6 +21,26 @@ def test_parse_pull_request_number_accepts_number_and_url():
     assert parse_pull_request_number("42") == 42
     assert parse_pull_request_number("https://github.com/time4116/repocaster/pull/42") == 42
     assert parse_pull_request_number("not a pull request") is None
+
+
+def test_git_diff_output_is_bounded_before_capture(tmp_path: Path):
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.name", "Tester")
+    _git(tmp_path, "config", "user.email", "tester@example.com")
+    source = tmp_path / "large.txt"
+    source.write_text("initial\n", encoding="utf-8")
+    _git(tmp_path, "add", "large.txt")
+    _git(tmp_path, "commit", "-m", "initial")
+    source.write_text("changed\n" * 100_000, encoding="utf-8")
+
+    output = _git_limited(tmp_path, 1_024, "diff", "--", "large.txt")
+    assert len(output.encode("utf-8")) <= 1_024
+    assert output.startswith("diff --git")
+
+
+def test_git_diff_errors_are_reported(tmp_path: Path):
+    with pytest.raises(RuntimeError, match="git diff --stat failed"):
+        _git_limited(tmp_path, 1_024, "diff", "--stat")
 
 
 def test_collect_pull_request_context_builds_synthetic_context_from_git_diff(tmp_path: Path):
