@@ -111,9 +111,12 @@ def _git_limited(repo: Path, limit: int, *args: str) -> str:
     git = shutil.which("git") or "git"
     with (
         tempfile.TemporaryFile() as errors,
-        subprocess.Popen([git, *args], cwd=repo, stdout=subprocess.PIPE, stderr=errors) as proc,
-    ):  # nosec B603
-        assert proc.stdout is not None
+        subprocess.Popen(  # nosec B603
+            [git, *args], cwd=repo, stdout=subprocess.PIPE, stderr=errors
+        ) as proc,
+    ):
+        if proc.stdout is None:
+            raise RuntimeError("git stdout pipe is unavailable")
         output = proc.stdout.read(limit + 1)
         truncated = len(output) > limit
         if truncated:
