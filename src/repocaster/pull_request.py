@@ -5,6 +5,7 @@ import shutil
 
 # git is invoked with fixed argument vectors, never shell=True.
 import subprocess  # nosec B404
+import tempfile
 from pathlib import Path
 
 from .config import Settings
@@ -48,9 +49,12 @@ def collect_pull_request_context(
     safe_paths = [name for name in changed.split("\0") if name and not _ignored(root / name, root)]
     if safe_paths:
         args = ("--no-renames", revision, "--", *(f":(literal){name}" for name in safe_paths))
-        stat = _git(root, "diff", "--stat", *args).strip()
-        files = _git(root, "diff", "--name-status", *args).strip()
-        diff = _git(root, "diff", "--unified=80", *args)
+        # A PR can change arbitrarily large text files. Bound Git output before
+        # decoding it, rather than capturing the full patch and slicing later.
+        output_limit = max(settings.max_file_chars * 4, 4_096)
+        stat = _git_limited(root, output_limit, "diff", "--stat", *args).strip()
+        files = _git_limited(root, output_limit, "diff", "--name-status", *args).strip()
+        diff = _git_limited(root, output_limit, "diff", "--unified=80", *args)
     else:
         stat = files = diff = ""
     remaining = max(settings.max_file_chars - 600, 1_000)
@@ -101,3 +105,26 @@ def _git(repo: Path, *args: str) -> str:
         details = (proc.stderr or proc.stdout).strip()
         raise RuntimeError(f"git {' '.join(args)} failed: {details}")
     return proc.stdout
+
+
+def _git_limited(repo: Path, limit: int, *args: str) -> str:
+    git = shutil.which("git") or "git"
+    with (
+        tempfile.TemporaryFile() as errors,
+        subprocess.Popen(  # nosec B603
+            [git, *args], cwd=repo, stdout=subprocess.PIPE, stderr=errors
+        ) as proc,
+    ):
+        if proc.stdout is None:
+            raise RuntimeError("git stdout pipe is unavailable")
+        output = proc.stdout.read(limit + 1)
+        truncated = len(output) > limit
+        if truncated:
+            proc.kill()
+        proc.stdout.close()
+        proc.wait()
+        if not truncated and proc.returncode != 0:
+            errors.seek(0)
+            details = errors.read(4_096).decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"git {' '.join(args[:2])} failed: {details}")
+    return output[:limit].decode("utf-8", errors="replace")
