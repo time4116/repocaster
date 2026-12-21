@@ -215,6 +215,34 @@ def test_lambda_handler_rejects_signed_malformed_json(monkeypatch):
     assert json.loads(response["body"])["error"] == "invalid JSON payload"
 
 
+def test_lambda_handler_rejects_signed_invalid_issue_comment_shapes(monkeypatch):
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "webhook-secret")
+    for payload in (
+        [],
+        None,
+        {"action": "created", "repository": None},
+        {"action": "created", "repository": {}, "comment": {"user": None}},
+        {
+            "action": "created",
+            "repository": {"full_name": "x/y"},
+            "comment": {"user": {"login": "x"}, "body": None},
+        },
+    ):
+        body = json.dumps(payload)
+        response = lambda_handler(
+            {
+                "body": body,
+                "headers": {
+                    "X-GitHub-Event": "issue_comment",
+                    "X-Hub-Signature-256": _signature(body, "webhook-secret"),
+                },
+            },
+            None,
+        )
+        assert response["statusCode"] == 400
+        assert json.loads(response["body"])["error"] == "invalid JSON payload"
+
+
 def test_lambda_handler_ignores_non_created_issue_comment_actions(monkeypatch):
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "webhook-secret")
     monkeypatch.setenv("ALLOWED_REPOS", "time4116/repocaster")
