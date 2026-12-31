@@ -105,6 +105,7 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         or not isinstance(payload["repository"].get("full_name"), str)
         or not isinstance(payload["comment"].get("body"), str)
         or not isinstance(payload["comment"]["user"].get("login"), str)
+        or ("issue" in payload and not isinstance(payload["issue"], dict))
     ):
         return {"statusCode": 400, "body": json.dumps({"error": "invalid JSON payload"})}
     result = handle_issue_comment(payload, Settings.from_env())

@@ -217,11 +217,19 @@ def test_lambda_handler_rejects_signed_malformed_json(monkeypatch):
 
 def test_lambda_handler_rejects_signed_invalid_issue_comment_shapes(monkeypatch):
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "webhook-secret")
+    monkeypatch.setenv("ALLOWED_REPOS", "time4116/repocaster")
+    monkeypatch.setenv("ALLOWED_USERS", "time4116")
     for payload in (
         [],
         None,
         {"action": "created", "repository": None},
         {"action": "created", "repository": {}, "comment": {"user": None}},
+        {
+            "action": "created",
+            "repository": {"full_name": "time4116/repocaster"},
+            "comment": {"user": {"login": "time4116"}, "body": "/podcast"},
+            "issue": None,
+        },
         {
             "action": "created",
             "repository": {"full_name": "x/y"},
